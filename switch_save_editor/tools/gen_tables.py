@@ -41,13 +41,31 @@ def c_string(s):
     return '"' + "".join(out) + '"'
 
 
+def sort_key(name):
+    """按 GB2312 编码排序：一级汉字表本身就是拼音序，比 Unicode 码点更接近用户预期。"""
+    try:
+        return name.encode("gb2312")
+    except UnicodeEncodeError:
+        return name.encode("utf-8")
+
+
 def emit(fh, name, table):
     ids = sorted(table)
     fh.write("static const DcpEntry %s[] = {\n" % name)
     for i in ids:
         fh.write("    {%d, %s},\n" % (i, c_string(table[i])))
     fh.write("};\n")
-    fh.write("static const int %s_count = %d;\n\n" % (name, len(ids)))
+    fh.write("static const int %s_count = %d;\n" % (name, len(ids)))
+
+    # UI 显示顺序：按名称（GB2312 拼音序）排，元素是上面数组的下标。
+    # 查找仍用按 ID 有序的 %s[]（二分），两者互不影响。
+    order = sorted(range(len(ids)), key=lambda k: (sort_key(table[ids[k]]), ids[k]))
+    fh.write("static const unsigned short %s_ORDER[] = {\n" % name)
+    for k, idx in enumerate(order):
+        fh.write("%d," % idx)
+        if (k + 1) % 24 == 0:
+            fh.write("\n")
+    fh.write("\n};\n\n")
 
 
 def main():

@@ -62,7 +62,10 @@ static DcpItem g_cur;           /* 当前编辑的副本 */
 static bool g_has_cur = false;
 
 static int g_pick_sel = 0;
-static int g_pick_scroll = 0;
+/* 选择页的显示顺序：元素是 DCP_AFFIX[] / DCP_EQUIP[] 的下标（按名称序） */
+static int g_pick_view[1024];
+static int g_pick_view_count = 0;
+static char g_pick_filter[128] = "";
 
 /* ---------------------------------------------------------------- 工具 */
 
@@ -634,40 +637,87 @@ static void draw_edit_page(void)
     draw_footer("A 选择/执行   左右 调整数值   B 返回   ");
 }
 
+/* 调系统软键盘输入文本。applet 模式下可能不可用，失败时返回 false。 */
+static bool input_text(char *out, size_t cap, const char *guide)
+{
+    SwkbdConfig kbd;
+    if (R_FAILED(swkbdCreate(&kbd, 0))) {
+        set_msg("无法打开系统键盘");
+        return false;
+    }
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetGuideText(&kbd, guide);
+    out[0] = 0;
+    Result rc = swkbdShow(&kbd, out, cap);
+    swkbdClose(&kbd);
+    if (R_FAILED(rc) || out[0] == 0) {
+        return false;
+    }
+    return true;
+}
+
+/* 按名称序（DCP_*_ORDER）构建当前可见列表，并按 g_pick_filter 过滤。 */
+static void rebuild_pick_view(bool affix)
+{
+    int total = affix ? DCP_AFFIX_count : DCP_EQUIP_count;
+    const unsigned short *order = affix ? DCP_AFFIX_ORDER : DCP_EQUIP_ORDER;
+    int cap = (int)(sizeof(g_pick_view) / sizeof(g_pick_view[0]));
+    g_pick_view_count = 0;
+    for (int k = 0; k < total && g_pick_view_count < cap; k++) {
+        int idx = order[k];
+        const char *name = affix ? DCP_AFFIX[idx].name : DCP_EQUIP[idx].name;
+        if (g_pick_filter[0] && strstr(name, g_pick_filter) == NULL) {
+            continue;
+        }
+        g_pick_view[g_pick_view_count++] = idx;
+    }
+}
+
 static void draw_pick_page(bool affix)
 {
     int total = affix ? DCP_AFFIX_count : DCP_EQUIP_count;
-    char title[128];
-    snprintf(title, sizeof(title), "%s（共 %d 项）", affix ? "选择词条" : "选择物品", total);
+    char title[192];
+    if (g_pick_filter[0]) {
+        snprintf(title, sizeof(title), "%s 共%d项 · 筛选「%s」得%d项",
+                 affix ? "选择词条" : "选择物品", total, g_pick_filter, g_pick_view_count);
+    } else {
+        snprintf(title, sizeof(title), "%s（共 %d 项 · 按名称排序）",
+                 affix ? "选择词条" : "选择物品", total);
+    }
     draw_header(title);
 
+    int n = g_pick_view_count;
     int y = 68;
     int visible = 16;
     int start = g_pick_sel - visible / 2;
     if (start < 0) {
         start = 0;
     }
-    if (start + visible > total) {
-        start = total - visible;
+    if (start + visible > n) {
+        start = n - visible;
     }
     if (start < 0) {
         start = 0;
     }
     char line[320];
-    for (int i = start; i < total && i < start + visible; i++) {
+    for (int i = start; i < n && i < start + visible; i++) {
+        int idx = g_pick_view[i];
         bool sel = (i == g_pick_sel);
         if (sel) {
             gfx_rect(16, y - 4, GFX_W - 32, 36, COL_SELECT);
         }
         if (affix) {
-            snprintf(line, sizeof(line), "0x%03X  %s", DCP_AFFIX[i].id, DCP_AFFIX[i].name);
+            snprintf(line, sizeof(line), "0x%03X  %s", DCP_AFFIX[idx].id, DCP_AFFIX[idx].name);
         } else {
-            snprintf(line, sizeof(line), "0x%03X  %s", DCP_EQUIP[i].id, DCP_EQUIP[i].name);
+            snprintf(line, sizeof(line), "0x%03X  %s", DCP_EQUIP[idx].id, DCP_EQUIP[idx].name);
         }
         gfx_text_clip(32, y, line, GFX_W - 96, sel ? COL_TEXT : COL_DIM);
         y += 36;
     }
-    draw_footer("十字键 移动   L/R 翻页   A 选定   B 取消");
+    if (n == 0) {
+        gfx_text(32, y, "没有匹配项：按 X 清除筛选，或按 Y 重新搜索", COL_WARN);
+    }
+    draw_footer("十字键 移动   L/R 翻页   Y 搜索   X 清除   A 选定   B 取消");
 }
 
 static void draw_page(void)
@@ -820,11 +870,26 @@ static void handle_edit(u64 down)
 
     if (g_edit_sel == 0 && (down & HidNpadButton_A)) {
         g_pick_sel = 0;
+        g_pick_filter[0] = 0;
+        rebuild_pick_view(false);
         g_page = PAGE_PICK_ITEM;
         return;
     }
     if (g_edit_sel >= 8 && g_edit_sel < 16 && (down & HidNpadButton_A)) {
         g_pick_sel = 0;
+        g_pick_filter[0] = 0;
+        rebuild_pick_view(true);
+
+        /* 定位到当前词条，避免每次都从头翻 */
+        int cur_id = g_cur.slots[g_edit_sel - 8].id;
+        if (cur_id != 0 && cur_id != 0xFFFF) {
+            for (int i = 0; i < g_pick_view_count; i++) {
+                if (DCP_AFFIX[g_pick_view[i]].id == cur_id) {
+                    g_pick_sel = i;
+                    break;
+                }
+            }
+        }
         g_page = PAGE_PICK_AFFIX;
         return;
     }
@@ -896,8 +961,31 @@ static void handle_edit(u64 down)
 
 static void handle_pick(bool affix, u64 down)
 {
-    int total = affix ? DCP_AFFIX_count : DCP_EQUIP_count;
+    int total = g_pick_view_count;
     int page = 16;
+
+    if (down & HidNpadButton_Y) {
+        char buf[128];
+        if (input_text(buf, sizeof(buf), affix ? "搜索词条（可输入中文）" : "搜索物品")) {
+            snprintf(g_pick_filter, sizeof(g_pick_filter), "%s", buf);
+            rebuild_pick_view(affix);
+            g_pick_sel = 0;
+            char m[192];
+            snprintf(m, sizeof(m), "筛选「%s」命中 %d 项", g_pick_filter, g_pick_view_count);
+            set_msg(m);
+        }
+        return;
+    }
+    if (down & HidNpadButton_X) {
+        if (g_pick_filter[0]) {
+            g_pick_filter[0] = 0;
+            rebuild_pick_view(affix);
+            g_pick_sel = 0;
+            set_msg("已清除筛选");
+        }
+        return;
+    }
+
     if (down & HidNpadButton_Up) {
         g_pick_sel = clamp(g_pick_sel - 1, 0, total - 1);
     }
@@ -911,10 +999,14 @@ static void handle_pick(bool affix, u64 down)
         g_pick_sel = clamp(g_pick_sel + page, 0, total - 1);
     }
     if (down & HidNpadButton_A) {
+        if (total <= 0) {
+            return;
+        }
+        int idx = g_pick_view[g_pick_sel];
         if (affix) {
             int k = g_edit_sel - 8;
             if (k >= 0 && k < 8) {
-                int new_id = DCP_AFFIX[g_pick_sel].id;
+                int new_id = DCP_AFFIX[idx].id;
                 bool was_empty = (g_cur.slots[k].id == 0 || g_cur.slots[k].id == 0xFFFF);
                 bool now_empty = (new_id == 0 || new_id == 0xFFFF);
                 g_cur.slots[k].id = (uint16_t)new_id;
@@ -926,7 +1018,7 @@ static void handle_pick(bool affix, u64 down)
                 }
             }
         } else {
-            int new_id = DCP_EQUIP[g_pick_sel].id;
+            int new_id = DCP_EQUIP[idx].id;
             g_cur.flags = (g_cur.flags & ~0xFFFFu) | (uint32_t)new_id;
         }
         g_page = PAGE_EDIT;
