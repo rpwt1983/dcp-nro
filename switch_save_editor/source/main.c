@@ -436,9 +436,17 @@ static void draw_file_page(void)
 
 static void draw_char_page(void)
 {
-    draw_header("角色列表");
-    int y = 76;
     int visible = 16;
+    int pages = (g_save.char_count + visible - 1) / visible;
+    if (pages < 1) {
+        pages = 1;
+    }
+    int cur_page = g_char_sel / visible + 1;
+    char title[128];
+    snprintf(title, sizeof(title), "角色列表 %d个  第%d/%d页",
+             g_save.char_count, cur_page, pages);
+    draw_header(title);
+    int y = 76;
     int start = g_char_sel - visible / 2;
     if (start < 0) {
         start = 0;
@@ -676,19 +684,28 @@ static void rebuild_pick_view(bool affix)
 static void draw_pick_page(bool affix)
 {
     int total = affix ? DCP_AFFIX_count : DCP_EQUIP_count;
+    int n = g_pick_view_count;
+    int visible = 16;
+    int pages = (n + visible - 1) / visible;
+    if (pages < 1) {
+        pages = 1;
+    }
+    int cur_page = g_pick_sel / visible + 1;
+    if (cur_page > pages) {
+        cur_page = pages;
+    }
+
     char title[192];
     if (g_pick_filter[0]) {
-        snprintf(title, sizeof(title), "%s 共%d项 · 筛选「%s」得%d项",
-                 affix ? "选择词条" : "选择物品", total, g_pick_filter, g_pick_view_count);
+        snprintf(title, sizeof(title), "%s 筛「%s」%d项  第%d/%d页",
+                 affix ? "选择词条" : "选择物品", g_pick_filter, n, cur_page, pages);
     } else {
-        snprintf(title, sizeof(title), "%s（共 %d 项 · 按名称排序）",
-                 affix ? "选择词条" : "选择物品", total);
+        snprintf(title, sizeof(title), "%s %d项(按名)  第%d/%d页",
+                 affix ? "选择词条" : "选择物品", total, cur_page, pages);
     }
     draw_header(title);
 
-    int n = g_pick_view_count;
     int y = 68;
-    int visible = 16;
     int start = g_pick_sel - visible / 2;
     if (start < 0) {
         start = 0;
