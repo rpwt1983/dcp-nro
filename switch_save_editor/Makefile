@@ -11,6 +11,11 @@ endif
 TOPDIR ?= $(CURDIR)
 include $(DEVKITPRO)/libnx/switch_rules
 
+# 某些容器环境里 $(LD) 会解析成宿主机的 x86_64 ld，链接时报
+# "ld: unrecognised emulation mode: tp=soft"（Supported emulations: elf_x86_64 ...）。
+# 这里强制用 devkitA64 的 gcc 驱动链接。
+LD := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+
 #---------------------------------------------------------------------------------
 TARGET      :=  DragonCrownSaveEditor
 BUILD       :=  build
