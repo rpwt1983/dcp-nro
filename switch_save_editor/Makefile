@@ -1,0 +1,99 @@
+#---------------------------------------------------------------------------------
+# 龙之皇冠 Pro 存档修改器（Switch homebrew nro）
+# 标准 devkitPro / libnx 模板：make 后生成 $(TARGET).nro
+#---------------------------------------------------------------------------------
+.SUFFIXES:
+#---------------------------------------------------------------------------------
+ifeq ($(strip $(DEVKITPRO)),)
+$(error "请设置 DEVKITPRO 环境变量（如在 devkitPro msys2 里运行 make）")
+endif
+
+TOPDIR ?= $(CURDIR)
+include $(DEVKITPRO)/libnx/switch_rules
+
+#---------------------------------------------------------------------------------
+TARGET      :=  DragonCrownSaveEditor
+BUILD       :=  build
+SOURCES     :=  source
+DATA        :=  data
+INCLUDES    :=  source
+
+#---------------------------------------------------------------------------------
+ARCH    :=  -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+
+CFLAGS  :=  -g -Wall -O2 -ffunction-sections -fdata-sections \
+            $(ARCH) $(DEFINES)
+
+CFLAGS  +=  $(INCLUDE) -D__SWITCH__
+
+CXXFLAGS :=  $(CFLAGS) -fno-rtti -fno-exceptions
+
+ASFLAGS :=  -g $(ARCH)
+LDFLAGS =   -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+
+LIBS    :=  -lnx
+
+#---------------------------------------------------------------------------------
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+#---------------------------------------------------------------------------------
+export OUTPUT   :=  $(CURDIR)/$(TARGET)
+export TOPDIR   :=  $(CURDIR)
+
+export VPATH    :=  $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
+                    $(foreach dir,$(DATA),$(CURDIR)/$(dir))
+
+export DEPSDIR  :=  $(CURDIR)/$(BUILD)
+
+CFILES      :=  $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CPPFILES    :=  $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+SFILES      :=  $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+BINFILES    :=  $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+
+ifneq ($(strip $(BINFILES)),)
+export NROFLAGS += --icon=$(CURDIR)/$(DATA)/icon.jpg
+endif
+
+export OFILES_BIN   :=  $(addsuffix .o,$(BINFILES))
+export OFILES_SRC   :=  $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+export OFILES       :=  $(OFILES_BIN) $(OFILES_SRC)
+export HFILES       :=  $(addsuffix .h,$(subst .,_,$(BINFILES)))
+
+export INCLUDE  :=  $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+                    $(foreach dir,$(DATA),-I$(CURDIR)/$(dir)) \
+                    -I$(CURDIR)/$(BUILD) \
+                    -I$(DEVKITPRO)/libnx/include
+
+.PHONY: all clean
+
+all: $(BUILD)
+
+$(BUILD):
+	@[ -d $@ ] || mkdir -p $@
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+clean:
+	@echo clean ...
+	@rm -fr $(BUILD) $(TARGET).nro $(TARGET).nsp $(TARGET).nso $(TARGET).elf
+
+else
+.PHONY: all
+
+DEPENDS :=  $(OFILES:.o=.d)
+
+all :   $(OUTPUT).nro
+
+$(OUTPUT).nro   :   $(OUTPUT).elf
+
+$(OUTPUT).elf   :   $(OFILES)
+
+%.o: %.png
+	@echo $(notdir $<)
+	$(SILENTCMD)bin2s -a $< | $(AS) -o $@
+
+%.o: %.jpg
+	@echo $(notdir $<)
+	$(SILENTCMD)bin2s -a $< | $(AS) -o $@
+
+-include $(DEPENDS)
+
+endif

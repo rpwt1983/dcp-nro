@@ -1,0 +1,43 @@
+name: Build NRO
+
+# 云端编译：GitHub 的 runner 网络不受 Cloudflare 拦截影响，
+# 用官方 devkitpro/devkita64 镜像即可产出 nro。
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'switch_save_editor/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64:latest
+    defaults:
+      run:
+        working-directory: switch_save_editor
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          echo "DEVKITPRO=$DEVKITPRO"
+          echo "DEVKITA64=$DEVKITA64"
+          aarch64-none-elf-gcc --version | head -1
+
+      - name: Regenerate tables and font (optional, keeps header in sync)
+        run: |
+          python3 tools/gen_tables.py || echo "跳过（需 PIL，可选）"
+          python3 tools/gen_font.py || echo "跳过（Word 字体不可用，使用仓库内已生成的头文件）"
+
+      - name: Build nro
+        run: make -j4
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DragonCrownSaveEditor-nro
+          path: switch_save_editor/*.nro
+          if-no-files-found: error
