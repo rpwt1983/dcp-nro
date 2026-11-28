@@ -15,7 +15,10 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET      :=  DragonCrownSaveEditor
 BUILD       :=  build
 SOURCES     :=  source
-DATA        :=  data
+# 图标不参与编译：只用 elf2nro --icon 直接读取文件。
+# 若把 data 放进 DATA，Makefile 会生成 icon.jpg.o 目标，而 %.o: %.jpg 规则
+# 对 icon.jpg.o 会去找 icon.jpg.jpg，导致 "No rule to make target"。
+DATA        :=
 INCLUDES    :=  source
 
 #---------------------------------------------------------------------------------
@@ -49,9 +52,7 @@ CPPFILES    :=  $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 SFILES      :=  $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 BINFILES    :=  $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 
-ifneq ($(strip $(BINFILES)),)
-export NROFLAGS += --icon=$(CURDIR)/$(DATA)/icon.jpg
-endif
+export NROFLAGS += --icon=$(CURDIR)/data/icon.jpg
 
 export OFILES_BIN   :=  $(addsuffix .o,$(BINFILES))
 export OFILES_SRC   :=  $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
